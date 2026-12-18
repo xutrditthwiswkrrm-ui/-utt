@@ -926,7 +926,7 @@
                         <span id="admin-pass-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700">ไม่ได้ตั้งรหัสผ่าน</span>
                     </div>
                     <div class="flex items-center gap-2">
-                        <input type="password" id="admin-new-password-input" placeholder="ตั้งรหัสผ่านใหม่ (เว้นว่างเพื่อยกเลิก)" class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-brand-600">
+                        <input type="password" id="admin-new-password-input" placeholder="รหัสผ่านใหม่ (เว้นว่าง = ใช้รหัสเริ่มต้น)" class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-brand-600">
                         <button type="button" onclick="saveAdminPasswordSetting()" class="px-3 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold transition shrink-0">
                             บันทึกรหัส
                         </button>
@@ -1947,8 +1947,55 @@
         // ==========================================
         // 1.5 ระบบจัดการหลังบ้าน (Admin Mode Control)
         // ==========================================
-        function getAdminPassword() {
-            return localStorage.getItem(ADMIN_PASS_KEY) || '';
+        // รหัสผ่านแอดมินเริ่มต้น (เก็บเป็นค่าแฮช SHA-256 ไม่เก็บรหัสจริงในโค้ด)
+        const DEFAULT_ADMIN_PASS_HASH = '43928c59e7601055598ee75573fc08c3733f7869c6b2bd2027537f1d986d536c';
+
+        function sha256Hex(str) {
+            const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+            const bytes = Array.from(new TextEncoder().encode(str));
+            const bitLen = bytes.length * 8;
+            bytes.push(0x80);
+            while (bytes.length % 64 !== 56) bytes.push(0);
+            for (let i = 7; i >= 0; i--) bytes.push(i >= 4 ? 0 : (bitLen >>> (i * 8)) & 0xff);
+            let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+            const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+            for (let o = 0; o < bytes.length; o += 64) {
+                const w = new Array(64);
+                for (let i = 0; i < 16; i++) w[i] = (bytes[o+i*4]<<24 | bytes[o+i*4+1]<<16 | bytes[o+i*4+2]<<8 | bytes[o+i*4+3]) >>> 0;
+                for (let i = 16; i < 64; i++) {
+                    const s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15]>>>3);
+                    const s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2]>>>10);
+                    w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+                }
+                let [a,b,c,d,e,f,g,hh] = H;
+                for (let i = 0; i < 64; i++) {
+                    const S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
+                    const ch = (e & f) ^ (~e & g);
+                    const t1 = (hh + S1 + ch + K[i] + w[i]) >>> 0;
+                    const S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
+                    const maj = (a & b) ^ (a & c) ^ (b & c);
+                    const t2 = (S0 + maj) >>> 0;
+                    hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+                }
+                H = [H[0]+a,H[1]+b,H[2]+c,H[3]+d,H[4]+e,H[5]+f,H[6]+g,H[7]+hh].map(x => x >>> 0);
+            }
+            return H.map(x => x.toString(16).padStart(8, '0')).join('');
+        }
+
+        // คืนค่าแฮชรหัสผ่านที่ใช้งานอยู่ (รหัสที่แอดมินเปลี่ยนเอง หรือรหัสเริ่มต้น) — มีรหัสเสมอ
+        function getAdminPasswordHash() {
+            let stored = '';
+            try { stored = localStorage.getItem(ADMIN_PASS_KEY) || ''; } catch (e) {}
+            // รองรับข้อมูลเก่าที่เคยเก็บเป็นข้อความธรรมดา -> แปลงเป็นแฮช
+            if (stored && !/^[0-9a-f]{64}$/.test(stored)) {
+                stored = sha256Hex(stored);
+                try { localStorage.setItem(ADMIN_PASS_KEY, stored); } catch (e) {}
+            }
+            return stored || DEFAULT_ADMIN_PASS_HASH;
+        }
+
+        function isAdminPasswordCustom() {
+            try { return !!localStorage.getItem(ADMIN_PASS_KEY); } catch (e) { return false; }
         }
 
         function requireAdminGuard() {
@@ -2011,34 +2058,27 @@
             const manageView = document.getElementById('admin-manage-view');
             const passInputWrap = document.getElementById('admin-password-input-wrap');
             const passError = document.getElementById('admin-password-error');
-            const savedPass = getAdminPassword();
-
             passError.classList.add('hidden');
             document.getElementById('admin-password-input').value = '';
 
             if (appState.isAdmin) {
                 loginView.classList.add('hidden');
                 manageView.classList.remove('hidden');
-                document.getElementById('admin-new-password-input').value = savedPass;
+                document.getElementById('admin-new-password-input').value = '';
                 const badge = document.getElementById('admin-pass-status-badge');
-                if (savedPass) {
-                    badge.innerText = 'ตั้งรหัสผ่านไว้แล้ว';
-                    badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
-                } else {
-                    badge.innerText = 'ไม่ได้ตั้งรหัสผ่าน';
-                    badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700';
-                }
+                badge.innerText = isAdminPasswordCustom() ? 'ใช้รหัสผ่านที่ตั้งเอง' : 'ใช้รหัสผ่านเริ่มต้น';
+                badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
             } else {
                 manageView.classList.add('hidden');
                 loginView.classList.remove('hidden');
-                passInputWrap.classList.toggle('hidden', !savedPass);
+                passInputWrap.classList.remove('hidden');
             }
 
             modal.classList.remove('hidden');
             modal.classList.add('flex');
             lucide.createIcons();
 
-            if (!appState.isAdmin && savedPass) {
+            if (!appState.isAdmin) {
                 setTimeout(() => document.getElementById('admin-password-input').focus(), 50);
             }
         }
@@ -2050,14 +2090,14 @@
         }
 
         function unlockAdminMode() {
-            const savedPass = getAdminPassword();
-            if (savedPass) {
-                const entered = document.getElementById('admin-password-input').value;
-                if (entered !== savedPass) {
-                    document.getElementById('admin-password-error').classList.remove('hidden');
-                    return;
-                }
+            const input = document.getElementById('admin-password-input');
+            if (sha256Hex(input.value) !== getAdminPasswordHash()) {
+                document.getElementById('admin-password-error').classList.remove('hidden');
+                input.value = '';
+                input.focus();
+                return;
             }
+            input.value = '';
             appState.isAdmin = true;
             closeAdminModal();
             renderAll();
@@ -2076,11 +2116,15 @@
             if (!requireAdminGuard()) return;
             const newPass = document.getElementById('admin-new-password-input').value.trim();
             if (newPass) {
-                localStorage.setItem(ADMIN_PASS_KEY, newPass);
-                showToast('ตั้งรหัสผ่านระบบจัดการหลังบ้านเรียบร้อยแล้ว');
+                if (newPass.length < 4) {
+                    showToast('รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร');
+                    return;
+                }
+                localStorage.setItem(ADMIN_PASS_KEY, sha256Hex(newPass));
+                showToast('เปลี่ยนรหัสผ่านระบบจัดการหลังบ้านเรียบร้อยแล้ว');
             } else {
                 localStorage.removeItem(ADMIN_PASS_KEY);
-                showToast('ยกเลิกรหัสผ่านระบบจัดการหลังบ้านแล้ว');
+                showToast('กลับไปใช้รหัสผ่านเริ่มต้นของระบบแล้ว');
             }
             openAdminModal();
         }
