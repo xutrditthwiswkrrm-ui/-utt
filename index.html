@@ -892,7 +892,7 @@
 
                 <div id="admin-password-input-wrap" class="hidden space-y-1.5">
                     <label for="admin-password-input" class="block text-xs font-semibold text-slate-700">รหัสผ่านผู้ดูแลระบบหลังบ้าน:</label>
-                    <input type="password" id="admin-password-input" onkeydown="if(event.key==='Enter') unlockAdminMode()" placeholder="กรอกรหัสผ่าน..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:border-brand-600 focus:bg-white">
+                    <div class="relative"><input type="password" id="admin-password-input" onkeydown="if(event.key==='Enter') unlockAdminMode()" placeholder="กรอกรหัสผ่าน..." class="w-full pr-16 bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:border-brand-600 focus:bg-white"><button type="button" id="admin-password-eye" onclick="toggleAdminPasswordVisibility()" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500 hover:text-slate-800">แสดง</button></div>
                     <p id="admin-password-error" class="hidden text-xs text-rose-600 font-medium">รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง</p>
                 </div>
 
@@ -914,22 +914,6 @@
                     <div>
                         <div class="font-bold">เปิดใช้งานระบบจัดการหลังบ้านอยู่</div>
                         <div class="text-emerald-700 mt-0.5">สามารถเพิ่มแถวใหม่ กรอกข้อมูลรายวัน ปักหมุดจุดเครื่องสูบน้ำบนแผนที่ และลบข้อมูลได้ทั้งหมด</div>
-                    </div>
-                </div>
-
-                <!-- ตั้งค่าหรือเปลี่ยนรหัสผ่านหลังบ้าน (ไม่บังคับ) -->
-                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                            <i data-lucide="key-round" class="w-3.5 h-3.5 text-slate-600"></i> ตั้งรหัสผ่านป้องกันระบบหลังบ้าน (ไม่บังคับ)
-                        </span>
-                        <span id="admin-pass-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700">ไม่ได้ตั้งรหัสผ่าน</span>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <input type="password" id="admin-new-password-input" placeholder="รหัสผ่านใหม่ (เว้นว่าง = ใช้รหัสเริ่มต้น)" class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-brand-600">
-                        <button type="button" onclick="saveAdminPasswordSetting()" class="px-3 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold transition shrink-0">
-                            บันทึกรหัส
-                        </button>
                     </div>
                 </div>
 
@@ -1982,20 +1966,14 @@
             return H.map(x => x.toString(16).padStart(8, '0')).join('');
         }
 
-        // คืนค่าแฮชรหัสผ่านที่ใช้งานอยู่ (รหัสที่แอดมินเปลี่ยนเอง หรือรหัสเริ่มต้น) — มีรหัสเสมอ
-        function getAdminPasswordHash() {
-            let stored = '';
-            try { stored = localStorage.getItem(ADMIN_PASS_KEY) || ''; } catch (e) {}
-            // รองรับข้อมูลเก่าที่เคยเก็บเป็นข้อความธรรมดา -> แปลงเป็นแฮช
-            if (stored && !/^[0-9a-f]{64}$/.test(stored)) {
-                stored = sha256Hex(stored);
-                try { localStorage.setItem(ADMIN_PASS_KEY, stored); } catch (e) {}
-            }
-            return stored || DEFAULT_ADMIN_PASS_HASH;
-        }
+        // รหัสผ่านถูกกำหนดตายตัวในไฟล์นี้ ล้างค่ารหัสเก่าที่เคยเก็บในเบราว์เซอร์ทิ้งเพื่อไม่ให้ตีกัน
+        try { localStorage.removeItem(ADMIN_PASS_KEY); } catch (e) {}
+        function getAdminPasswordHash() { return DEFAULT_ADMIN_PASS_HASH; }
 
-        function isAdminPasswordCustom() {
-            try { return !!localStorage.getItem(ADMIN_PASS_KEY); } catch (e) { return false; }
+        function toggleAdminPasswordVisibility() {
+            const el = document.getElementById('admin-password-input');
+            el.type = el.type === 'password' ? 'text' : 'password';
+            document.getElementById('admin-password-eye').innerText = el.type === 'password' ? 'แสดง' : 'ซ่อน';
         }
 
         function requireAdminGuard() {
@@ -2064,10 +2042,6 @@
             if (appState.isAdmin) {
                 loginView.classList.add('hidden');
                 manageView.classList.remove('hidden');
-                document.getElementById('admin-new-password-input').value = '';
-                const badge = document.getElementById('admin-pass-status-badge');
-                badge.innerText = isAdminPasswordCustom() ? 'ใช้รหัสผ่านที่ตั้งเอง' : 'ใช้รหัสผ่านเริ่มต้น';
-                badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
             } else {
                 manageView.classList.add('hidden');
                 loginView.classList.remove('hidden');
@@ -2110,23 +2084,6 @@
             closeAdminModal();
             renderAll();
             showToast('ปิดระบบจัดการหลังบ้านแล้ว (ล็อกการเพิ่ม/แก้ไขข้อมูล)');
-        }
-
-        function saveAdminPasswordSetting() {
-            if (!requireAdminGuard()) return;
-            const newPass = document.getElementById('admin-new-password-input').value.trim();
-            if (newPass) {
-                if (newPass.length < 4) {
-                    showToast('รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร');
-                    return;
-                }
-                localStorage.setItem(ADMIN_PASS_KEY, sha256Hex(newPass));
-                showToast('เปลี่ยนรหัสผ่านระบบจัดการหลังบ้านเรียบร้อยแล้ว');
-            } else {
-                localStorage.removeItem(ADMIN_PASS_KEY);
-                showToast('กลับไปใช้รหัสผ่านเริ่มต้นของระบบแล้ว');
-            }
-            openAdminModal();
         }
 
         function openResetModalFromAdmin() {
