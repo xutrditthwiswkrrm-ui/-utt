@@ -3937,7 +3937,7 @@ function notifyNewReqs(){
   const text=reqSummary(reqs[added[added.length-1]]);
   showNotice(`มีคำขอใหม่ ${newReqs.length} รายการ`,text);
   beep();
-  try{if(window.Notification&&Notification.permission==='granted') new Notification('มีคำขอใหม่',{body:text});}catch(e){}
+  sysNotify('มีคำขอใหม่',text);
 }
 const reqSummary=r=>`${r.name||'-'} (${r.dept||'-'}) ขอใช้${KIND[r.type||'daily'][0]} วันที่ ${dmy(r.from)}${r.to!==r.from?' ถึง '+dmy(r.to):''}`;
 function showNotice(title,text){
@@ -3956,9 +3956,26 @@ function beep(){
   [0,.25].forEach(t=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(audioCtx.destination);o.start(audioCtx.currentTime+t);o.stop(audioCtx.currentTime+t+.15);});
 }
 // เรียกตอนเข้าโหมดแอดมิน: ขออนุญาตแจ้งเตือน เปิดเสียง และบอกจำนวนที่ค้างอยู่
+// Service Worker จำเป็นสำหรับการแจ้งเตือนบนมือถือ Android
+const swReady=('serviceWorker' in navigator)?navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).catch(e=>{console.warn('sw',e);return null;}):Promise.resolve(null);
+async function sysNotify(title,body){
+  if(!window.Notification||Notification.permission!=='granted') return;
+  try{
+    const reg=await Promise.race([swReady,new Promise(r=>setTimeout(()=>r(null),3000))]);
+    if(reg) return await reg.showNotification(title,{body});
+    new Notification(title,{body});
+  }catch(e){console.warn('notify',e);showToast('เครื่องนี้แสดงการแจ้งเตือนของระบบไม่ได้');}
+}
+async function askNotify(){
+  if(!window.Notification) return showToast('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน (iPhone/iPad ต้องเพิ่มเว็บไปที่หน้าจอโฮมก่อน)');
+  let p=Notification.permission;
+  try{if(p==='default') p=await Notification.requestPermission();}catch(e){}
+  if(p==='granted') sysNotify('เปิดการแจ้งเตือนแล้ว','เครื่องนี้พร้อมรับแจ้งเตือนคำขอใหม่');
+  else showToast('ยังไม่ได้อนุญาตแจ้งเตือน: กดไอคอนข้างช่องที่อยู่เว็บ แล้วเลือกอนุญาตการแจ้งเตือน');
+}
 function startAdminNotice(){
   try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)(); audioCtx.resume();}catch(e){}
-  try{if(window.Notification&&Notification.permission==='default') Notification.requestPermission();}catch(e){}
+  askNotify();
   const n=Object.keys(reqs).length;
   if(n) showNotice(`มีคำขอรออนุมัติ ${n} รายการ`,'ตรวจสอบได้ที่หน้ารถ แผน หรือเครื่องจักร');
 }
