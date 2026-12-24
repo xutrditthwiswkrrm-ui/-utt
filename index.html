@@ -1412,6 +1412,7 @@ body:not(.on-board) #board{display:none}
             }
             input.value = '';
             appState.isAdmin = true;
+            startAdminNotice();
             closeAdminModal();
             renderAll();
             showToast('เปิดใช้งานระบบจัดการหลังบ้านเรียบร้อยแล้ว');
@@ -1420,6 +1421,7 @@ body:not(.on-board) #board{display:none}
 
         function lockAdminMode() {
             appState.isAdmin = false;
+            closeNotice();
             closeAdminModal();
             renderAll();
             showToast('ปิดระบบจัดการหลังบ้านแล้ว (ล็อกการเพิ่ม/แก้ไขข้อมูล)');
@@ -3819,7 +3821,8 @@ function renderBoard(){
   const [word,nf,cf,h1,h3]=KIND[btype];
   $('badd').classList.toggle('hidden',!appState.isAdmin);
   $('btitle').textContent={daily:'การขอใช้รถยนต์ประจำวัน',plan:'แผนการใช้รถยนต์ประจำฝ่าย',monthly:'การขอใช้เครื่องจักรกล'}[btype]; $('bh1').textContent=h1; $('bh3').textContent=h3;
-  const used=v=>(slotAt(v,date)?.entries||[]).some(e=>e.label||e.fullName)||Object.values(reqs).some(r=>same(r,btype,v.id)&&r.from<=date&&r.to>=date);
+  // ลำดับแถว: อนุมัติแล้ว → รออนุมัติ → ว่าง
+  const used=v=>(slotAt(v,date)?.entries||[]).some(e=>e.label||e.fullName)?2:Object.values(reqs).some(r=>same(r,btype,v.id)&&r.from<=date&&r.to>=date)?1:0;
   $('brows').innerHTML=getSectionList(btype).map((v,i)=>({v,i})).sort((a,b)=>used(b.v)-used(a.v)).map(({v,i})=>{
     const booked=(slotAt(v,date)?.entries||[]).filter(e=>e.label||e.fullName);
     const wait=Object.entries(reqs).filter(([k,r])=>same(r,btype,v.id)&&r.from<=date&&r.to>=date);
@@ -3918,6 +3921,46 @@ function saveApproved(v,r){
   }
   editDone=null; closeReq(); $('rq-n').value=$('rq-d').value=$('rq-p').value=$('rq-r').value='';
   autoSave(); renderAll(); showToast('บันทึกการแก้ไขแล้ว');
+}
+
+// ===== แจ้งเตือนแอดมินเมื่อมีคำขอใหม่ =====
+let seenReqs=null, newReqs=[], audioCtx=null;
+function notifyNewReqs(){
+  const keys=Object.keys(reqs);
+  if(!seenReqs){seenReqs=new Set(keys); return;} // โหลดครั้งแรก ไม่นับเป็นคำขอใหม่
+  const added=keys.filter(k=>!seenReqs.has(k));
+  added.forEach(k=>seenReqs.add(k));
+  newReqs=newReqs.concat(added).filter(k=>reqs[k]);
+  if(!appState.isAdmin) return;
+  if(!newReqs.length) return closeNotice();
+  if(!added.length) return;
+  const text=reqSummary(reqs[added[added.length-1]]);
+  showNotice(`มีคำขอใหม่ ${newReqs.length} รายการ`,text);
+  beep();
+  try{if(window.Notification&&Notification.permission==='granted') new Notification('มีคำขอใหม่',{body:text});}catch(e){}
+}
+const reqSummary=r=>`${r.name||'-'} (${r.dept||'-'}) ขอใช้${KIND[r.type||'daily'][0]} วันที่ ${dmy(r.from)}${r.to!==r.from?' ถึง '+dmy(r.to):''}`;
+function showNotice(title,text){
+  let box=$('req-notice');
+  if(!box){
+    box=document.createElement('div'); box.id='req-notice'; box.className='no-print'; box.setAttribute('role','alert');
+    box.style.cssText='position:fixed;top:16px;right:16px;z-index:60;max-width:340px;background:#fff;color:#17233f;border:2px solid #dc2626;border-radius:12px;padding:14px 16px;box-shadow:0 10px 30px #0004';
+    document.body.appendChild(box);
+  }
+  box.innerHTML=`<b style="color:#dc2626">🔔 ${esc(title)}</b><div style="margin:6px 0 10px">${esc(text)}</div><button type="button" style="background:#1d3274;color:#fff;border-radius:8px;padding:6px 14px" onclick="closeNotice()">รับทราบ</button>`;
+  box.style.display='block';
+}
+function closeNotice(){newReqs=[]; const box=$('req-notice'); if(box) box.style.display='none';}
+function beep(){
+  if(!audioCtx) return;
+  [0,.25].forEach(t=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(audioCtx.destination);o.start(audioCtx.currentTime+t);o.stop(audioCtx.currentTime+t+.15);});
+}
+// เรียกตอนเข้าโหมดแอดมิน: ขออนุญาตแจ้งเตือน เปิดเสียง และบอกจำนวนที่ค้างอยู่
+function startAdminNotice(){
+  try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)(); audioCtx.resume();}catch(e){}
+  try{if(window.Notification&&Notification.permission==='default') Notification.requestPermission();}catch(e){}
+  const n=Object.keys(reqs).length;
+  if(n) showNotice(`มีคำขอรออนุมัติ ${n} รายการ`,'ตรวจสอบได้ที่หน้ารถ แผน หรือเครื่องจักร');
 }
 
 let editKey=null; // มีค่าเมื่อกำลังแก้ไขคำขอที่รออนุมัติ
@@ -4098,7 +4141,7 @@ setViewMode=function(m){
 window.addEventListener('load',()=>{
   $('bpick').value=iso(new Date());
   try{reqs=JSON.parse(localStorage.getItem(RQ_KEY))||{};}catch(e){}
-  if(Cloud.enabled){reqRef=Cloud.db.ref(CLOUD_ROOT+'/requests');reqRef.on('value',s=>{reqs=s.val()||{};renderBoard();},()=>{reqRef=null;showToast('อ่านคำขอจากคลาวด์ไม่ได้');});}
+  if(Cloud.enabled){reqRef=Cloud.db.ref(CLOUD_ROOT+'/requests');reqRef.on('value',s=>{reqs=s.val()||{};notifyNewReqs();renderBoard();},()=>{reqRef=null;showToast('อ่านคำขอจากคลาวด์ไม่ได้');});}
   setViewMode('board');
 });
 </script>
