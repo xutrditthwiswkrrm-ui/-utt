@@ -3936,7 +3936,7 @@ function notifyNewReqs(){
   if(!added.length) return;
   const text=reqSummary(reqs[added[added.length-1]]);
   showNotice(`มีคำขอใหม่ ${newReqs.length} รายการ`,text);
-  beep();
+  startAlarm();
   sysNotify('มีคำขอใหม่',text);
 }
 const reqSummary=r=>`${r.name||'-'} (${r.dept||'-'}) ขอใช้${KIND[r.type||'daily'][0]} วันที่ ${dmy(r.from)}${r.to!==r.from?' ถึง '+dmy(r.to):''}`;
@@ -3950,7 +3950,21 @@ function showNotice(title,text){
   box.innerHTML=`<b style="color:#dc2626">🔔 ${esc(title)}</b><div style="margin:6px 0 10px">${esc(text)}</div><button type="button" style="background:#1d3274;color:#fff;border-radius:8px;padding:6px 14px" onclick="closeNotice()">รับทราบ</button>`;
   box.style.display='block';
 }
-function closeNotice(){newReqs=[]; const box=$('req-notice'); if(box) box.style.display='none';}
+// เตือนซ้ำ: เสียงดังและหัวแท็บกะพริบ จนกว่าจะกดรับทราบ
+let alarmTimer=null, baseTitle=document.title;
+function startAlarm(){
+  if(alarmTimer) return beep();
+  baseTitle=document.title;
+  let i=0;
+  const tick=()=>{
+    document.title=i%2?baseTitle:'🔔 มีคำขอใหม่!';
+    if(i%5===0) beep();
+    i++;
+  };
+  tick(); alarmTimer=setInterval(tick,1000);
+}
+function stopAlarm(){ if(!alarmTimer) return; clearInterval(alarmTimer); alarmTimer=null; document.title=baseTitle; }
+function closeNotice(){stopAlarm(); newReqs=[]; const box=$('req-notice'); if(box) box.style.display='none';}
 function beep(){
   if(!audioCtx) return;
   [0,.25].forEach(t=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(audioCtx.destination);o.start(audioCtx.currentTime+t);o.stop(audioCtx.currentTime+t+.15);});
@@ -3960,11 +3974,19 @@ function beep(){
 const swReady=('serviceWorker' in navigator)?navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).catch(e=>{console.warn('sw',e);return null;}):Promise.resolve(null);
 async function sysNotify(title,body){
   if(!window.Notification||Notification.permission!=='granted') return;
+  const opt={body,requireInteraction:true}; // ค้างบนหน้าจอจนกว่าจะกดหรือปิด
   try{
-    const reg=await Promise.race([swReady,new Promise(r=>setTimeout(()=>r(null),3000))]);
-    if(reg) return await reg.showNotification(title,{body});
-    new Notification(title,{body});
-  }catch(e){console.warn('notify',e);showToast('เครื่องนี้แสดงการแจ้งเตือนของระบบไม่ได้');}
+    // คอมพิวเตอร์: สร้างแจ้งเตือนโดยตรง กดแล้วกลับมาที่หน้าเว็บ
+    const n=new Notification(title,opt);
+    n.onclick=()=>{window.focus(); n.close();};
+  }catch(e){
+    // มือถือ Android ต้องแจ้งเตือนผ่าน Service Worker
+    try{
+      const reg=await Promise.race([swReady,new Promise(r=>setTimeout(()=>r(null),3000))]);
+      if(!reg) throw e;
+      await reg.showNotification(title,opt);
+    }catch(err){console.warn('notify',err);showToast('เครื่องนี้แสดงการแจ้งเตือนของระบบไม่ได้');}
+  }
 }
 async function askNotify(){
   if(!window.Notification) return showToast('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน (iPhone/iPad ต้องเพิ่มเว็บไปที่หน้าจอโฮมก่อน)');
